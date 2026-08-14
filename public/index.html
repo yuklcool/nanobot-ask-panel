@@ -2,14 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ask panel</title>
+<title>nanobot ask panel</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header>
-  <h1>ask panel</h1>
+  <div>
+    <h1>nanobot ask panel</h1>
+    <span id="chat-id" class="chat-id"></span>
+  </div>
   <span id="status" class="status status--disconnected">disconnected</span>
 </header>
 
@@ -17,13 +20,13 @@
 
   <section id="questions-area" class="card" data-pristine="yes">
     <h2>Waiting for questions…</h2>
-    <p class="muted">Claude will push questions here when needed. This tab stays open for the whole session.</p>
+    <p class="muted">nanobot will push questions here when it needs your input.</p>
   </section>
 
   <section class="card send-card">
-    <h2>Send to Claude</h2>
-    <p class="muted">Paste (Ctrl+V) a screenshot anywhere on this tab, drag files onto it, use the button, or type a note. Click <strong>Send</strong> when ready.</p>
-    <textarea id="notes" placeholder="Optional note to Claude…"></textarea>
+    <h2>Send to nanobot</h2>
+    <p class="muted">Paste a screenshot, drag files onto this tab, attach files, or type a note.</p>
+    <textarea id="notes" placeholder="Optional note to nanobot…"></textarea>
     <div id="attachments" class="attachments"></div>
     <div class="send-row">
       <input type="file" id="file-picker" multiple hidden>
@@ -35,6 +38,7 @@
 </main>
 
 <div id="drop-overlay" class="drop-overlay hidden">Drop to attach</div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>
 </body>

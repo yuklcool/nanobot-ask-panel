@@ -1,156 +1,61 @@
 import express from 'express';
-import multer from 'multer';
-import path from 'node:path';
-import fs from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import state from './state.js';
+import { ServiceError } from './services/service-error.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const publicDir = path.join(__dirname, '..', 'public');
-const uploadsDir = path.join(__dirname, '..', 'temp-uploads');
-const notesPath = path.join(__dirname, '..', 'notes.jsonl');
-
-await fs.mkdir(uploadsDir, { recursive: true });
-
-const upload = multer({
-  dest: uploadsDir,
-  limits: { fileSize: 100 * 1024 * 1024 }, // 100MB per file
-});
-
-async function appendNote(entry) {
-  try {
-    await fs.appendFile(notesPath, JSON.stringify(entry) + '\n', 'utf8');
-  } catch {
-    /* note logging is best-effort; never fail the request */
-  }
-}
-
-export function createApp() {
+export function createApp({ formsRouter, bootstrapRouter, queueRouter, publicDir, logger = console }) {
   const app = express();
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.static(publicDir));
-
-  // SSE stream. Panel subscribes here for live question pushes.
-  app.get('/events', (req, res) => {
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
     res.set({
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
     });
-    res.flushHeaders();
-    res.write(': connected\n\n');
-    state.sseClients.add(res);
-
-    const heartbeat = setInterval(() => {
-      try { res.write(': ping\n\n'); } catch { /* client gone */ }
-    }, 20000);
-
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      state.sseClients.delete(res);
-    });
+    next();
   });
-
-  // Panel asks for anything it missed while not connected.
-  app.get('/bootstrap', (req, res) => {
-    const pending = [];
-    for (const [id, { questions, title }] of state.pendingQuestionSets) {
-      pending.push({ id, questions, title });
-    }
-    res.json({ pending });
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
   });
+  app.use(express.json({ limit: '1mb' }));
 
-  // Panel submits answers for a question set. Accepts either JSON
-  // (for text-only answers) or multipart/form-data (when any question
-  // is type 'file' — files are attached under their question id).
-  app.post('/answers', upload.any(), (req, res) => {
-    const id = req.body?.id;
-    let answers = req.body?.answers;
-    if (typeof answers === 'string') {
-      try { answers = JSON.parse(answers); } catch { answers = {}; }
-    }
-    answers = answers || {};
-
-    for (const file of (req.files || [])) {
-      answers[file.fieldname] = {
-        originalName: file.originalname || path.basename(file.path),
-        mimeType: file.mimetype || 'application/octet-stream',
-        size: file.size,
-        diskPath: file.path,
-      };
-    }
-
-    const pending = state.pendingQuestionSets.get(id);
-    if (!pending) {
-      return res.status(404).json({ error: 'unknown or already-answered question set' });
-    }
-    state.pendingQuestionSets.delete(id);
-    pending.resolve(answers);
+  app.get('/api/health', (req, res) => {
     res.json({ ok: true });
   });
+  app.use('/api/forms', formsRouter);
+  app.use('/api/bootstrap', bootstrapRouter);
+  app.use('/api/queue', queueRouter);
+  app.use(express.static(publicDir, { index: 'index.html' }));
 
-  // Panel sends files and/or a text note into the queue.
-  app.post('/send', upload.array('files'), async (req, res) => {
-    const notes = (req.body && req.body.notes) || '';
-    const queued = [];
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: { code: 'not_found', message: 'API endpoint not found' } });
+  });
 
-    if (notes && notes.trim()) {
-      const trimmed = notes.trim();
-      state.panelQueue.push({
-        type: 'text',
-        text: trimmed,
-        receivedAt: Date.now(),
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+
+    if (error instanceof ServiceError) {
+      return res.status(error.status).json({
+        error: { code: error.code, message: error.message },
       });
-      queued.push({ kind: 'note' });
-      await appendNote({
-        ts: new Date().toISOString(),
-        kind: 'text',
-        text: trimmed,
+    }
+    if (error instanceof SyntaxError && error.status === 400 && 'body' in error) {
+      return res.status(400).json({
+        error: { code: 'invalid_json', message: 'request body contains invalid JSON' },
+      });
+    }
+    if (error?.name === 'MulterError') {
+      const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      return res.status(status).json({
+        error: { code: 'upload_error', message: error.message },
       });
     }
 
-    for (const file of (req.files || [])) {
-      try {
-        const buf = await fs.readFile(file.path);
-        const base64 = buf.toString('base64');
-        const isImage = (file.mimetype || '').startsWith('image/');
-        state.panelQueue.push({
-          type: isImage ? 'image' : 'file',
-          mimeType: file.mimetype || 'application/octet-stream',
-          data: base64,
-          originalName: file.originalname || path.basename(file.path),
-          size: file.size,
-          diskPath: file.path,
-          receivedAt: Date.now(),
-        });
-        queued.push({ kind: isImage ? 'image' : 'file', name: file.originalname });
-        await appendNote({
-          ts: new Date().toISOString(),
-          kind: isImage ? 'image' : 'file',
-          name: file.originalname,
-          mime: file.mimetype,
-          size: file.size,
-          path: file.path,
-        });
-      } catch (err) {
-        queued.push({ kind: 'error', name: file.originalname, error: err.message });
-      }
-    }
-
-    res.json({ ok: true, queued });
+    logger.error('[ask-panel] request failed:', error);
+    return res.status(500).json({
+      error: { code: 'internal_error', message: 'internal server error' },
+    });
   });
 
   return app;
-}
-
-export function broadcast(event, data) {
-  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const client of state.sseClients) {
-    try { client.write(payload); } catch { /* client will be cleaned up on close */ }
-  }
-}
-
-export function hasConnectedClient() {
-  return state.sseClients.size > 0;
 }

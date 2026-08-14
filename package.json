@@ -1,35 +1,40 @@
 {
-  "name": "ask-panel-mcp",
-  "version": "0.2.0",
-  "description": "MCP server that opens a persistent browser panel so Claude can push structured questions and you can paste images, drop files, or type notes back — without leaving your terminal.",
+  "name": "nanobot-ask-panel",
+  "version": "0.1.0",
+  "description": "Persistent Human-in-the-Loop interaction service and browser panel for nanobot.",
   "type": "module",
   "main": "src/index.js",
   "bin": {
-    "ask-panel-mcp": "src/index.js"
+    "nanobot-ask-panel": "src/index.js"
   },
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test"
   },
   "keywords": [
-    "mcp",
-    "model-context-protocol",
-    "claude",
+    "nanobot",
     "human-in-the-loop",
-    "hitl"
+    "hitl",
+    "websocket"
   ],
   "author": "Dale Linn",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dlerhetal/ask-panel-mcp.git"
+    "url": "git+https://github.com/yuklcool/nanobot-ask-panel.git"
+  },
+  "homepage": "https://github.com/yuklcool/nanobot-ask-panel#readme",
+  "bugs": {
+    "url": "https://github.com/yuklcool/nanobot-ask-panel/issues"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.4",
+    "better-sqlite3": "^12.11.1",
     "express": "^4.21.1",
     "multer": "^2.0.0",
-    "open": "^10.1.0"
+    "ws": "^8.21.3"
   }
 }

@@ -1,100 +1,131 @@
-# ask-panel-mcp
+# nanobot Ask Panel
 
-An MCP server that opens a persistent browser panel alongside your terminal. Claude pushes structured questions into it; you answer, paste screenshots, drop files, or type notes and click Send. No more breaking out to File Explorer or copy-pasting filenames.
+A persistent Human-in-the-Loop interaction daemon and browser panel for nanobot 0.3.x.
+nanobot can create structured question forms, wait without losing state, and consume notes or
+attachments sent through the panel. Forms, terminal results, queue items, and file metadata are
+stored in SQLite so a daemon restart does not lose an active interaction.
 
-## Why
+This is the daemon/UI half of a two-project integration. Install the separate
+[nanobot AskPanel Tool Plugin](https://github.com/yuklcool/nanobot-ask-panel-plugin) into
+nanobot to expose `ask_user_questions` and `get_panel_queue`.
 
-Long back-and-forth requirements conversations in Claude Code have two rough edges:
+## Upstream baseline
 
-1. Claude asks several questions in prose — you answer in prose — you miss one, Claude re-asks — repeat.
-2. You need to hand Claude a screenshot or file. The native CLI paste doesn't always work. You fall back to screenshotting, saving, copying the filename, pasting into the terminal. By the time you're back you've lost your train of thought.
+This project is adapted from [dlerhetal/ask-panel-mcp](https://github.com/dlerhetal/ask-panel-mcp)
+at commit `73954cc06dafc97c891f4f180baf6981a89e8fd9`.
 
-This puts a small, persistent browser tab next to your terminal. Claude pushes structured forms into it (text, textarea, select, multiselect, number, date, file). You paste Ctrl+V screenshots, drag-drop files, or type notes into the always-visible Send zone and click Send — Claude picks them up on the next tool call.
+The adaptation replaces the MCP stdio, process-local state, SSE, random port, and browser
+auto-open flow with:
 
-## Prior art / credit
+- a fixed HTTP daemon boundary for a native nanobot Tool Plugin;
+- SQLite/WAL persistence and atomic state transitions;
+- short long-poll requests for Tool completion;
+- WebSocket notifications scoped by nanobot `chatId`;
+- configurable Bearer authentication for service-to-service APIs;
+- same-origin checks and security headers for the browser surface.
 
-Architecturally modeled on [AskMeMCP](https://github.com/thlandgraf/askme-mcp) (MIT). Same stdio + embedded HTTP + SSE + auto-open-browser pattern. This project is a leaner re-implementation with built-in paste / drag-drop image support and no Angular dependency.
+The original MIT license is retained in [LICENSE](LICENSE).
 
-Other projects worth knowing in this space:
-- [GongRzhe/Human-In-the-Loop-MCP-Server](https://github.com/GongRzhe/Human-In-the-Loop-MCP-Server) — Tkinter native dialogs, not browser
-- [upamune/human-mcp](https://github.com/upamune/human-mcp) — Streamlit UI
+## Requirements
 
-## Install
+- Node.js 20, 22, 23, 24, 25, or 26
+- npm
+- the nanobot AskPanel Tool Plugin for nanobot integration
+
+## Quick start
 
 ```bash
-git clone https://github.com/dlerhetal/ask-panel-mcp.git
-cd ask-panel-mcp
-npm install
-```
-
-Test it standalone first:
-
-```bash
+npm ci
+export ASK_PANEL_SERVICE_TOKEN="$(openssl rand -hex 32)"
 npm start
 ```
 
-Open the URL it prints. You should see the panel.
+The default listener is `http://127.0.0.1:13391`. Check it with:
 
-## Configure in Claude Code
-
-Add to your user-scope config (`~/.claude.json`) under `mcpServers`:
-
-```json
-{
-  "mcpServers": {
-    "ask-panel": {
-      "command": "node",
-      "args": ["/absolute/path/to/ask-panel-mcp/src/index.js"]
-    }
-  }
-}
+```bash
+curl http://127.0.0.1:13391/api/health
 ```
 
-On Windows bash-style paths work: `"C:/dev/ask-panel-mcp/src/index.js"`.
+Open the panel with the exact active nanobot chat ID, URL-encoded as needed:
 
-Start a fresh Claude Code session. The panel opens automatically the first time Claude calls `ask_user_questions` or `get_panel_queue`.
-
-## Tools
-
-### `ask_user_questions`
-
-Push a batch of 1+ questions to the panel and wait for answers.
-
-Field types: `text`, `textarea`, `select`, `multiselect`, `number`, `date`, `file`.
-
-- `number` accepts optional `min`, `max`, `step`. Returns the raw string (parse to number on your side).
-- `date` renders a native date picker. Returns ISO `YYYY-MM-DD`.
-- `file` renders a file picker. Returns an object `{ originalName, mimeType, size, diskPath }`. Use `accept` to filter (e.g. `"image/*"`, `".pdf,.csv"`).
-
-For ad-hoc attachments *outside* a question set, use the always-visible Send zone and `get_panel_queue` — same flow as before.
-
-Example call (what Claude sends):
-
-```json
-{
-  "title": "ask-panel-mcp setup",
-  "questions": [
-    { "id": "name", "label": "Project name?", "type": "text" },
-    { "id": "stack", "label": "Stack?", "type": "select", "options": ["Node", "Python"] },
-    { "id": "budget", "label": "Budget ($)?", "type": "number", "min": 0 },
-    { "id": "deadline", "label": "Ship by?", "type": "date" },
-    { "id": "spec", "label": "Upload the spec", "type": "file", "accept": ".pdf,.md" }
-  ]
-}
+```text
+http://127.0.0.1:13391/?chatId=<nanobot-chat-id>
 ```
 
-Returns: `{"name": "...", "stack": "...", "budget": "500", "deadline": "2026-06-01", "spec": {"originalName": "spec.pdf", ...}}`
+Configure the nanobot process with the same token:
 
-### `get_panel_queue`
+```bash
+export ASK_PANEL_URL=http://127.0.0.1:13391/api
+export ASK_PANEL_SERVICE_TOKEN="$ASK_PANEL_SERVICE_TOKEN"
+```
 
-Returns anything you've pasted, dropped, or typed in the Send zone since the last call, then clears the queue. Images come back inline as image content; text notes come back as text; other files come back as text references with a path.
+The daemon reads environment variables from its process. It does not automatically load a
+`.env` file. To use the supplied reference file locally:
 
-Everything sent through the Send zone is also appended to `notes.jsonl` at the project root. Handy when you want to see what you've pinged Claude with across sessions, or `grep` the log from the terminal without re-opening the panel. The file is gitignored.
+```bash
+cp .env.example .env
+# Edit ASK_PANEL_SERVICE_TOKEN before sourcing it.
+set -a
+. ./.env
+set +a
+npm start
+```
 
-## Field trust & security
+## Configuration
 
-The server binds to `127.0.0.1` on a random ephemeral port. No auth — anyone with access to your local machine can POST to it. Don't run this on a shared host.
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ASK_PANEL_HOST` | `127.0.0.1` | Listener address |
+| `ASK_PANEL_PORT` | `13391` | Fixed listener port |
+| `ASK_PANEL_DATA_DIR` | `./data` | Default parent for the database and uploads |
+| `ASK_PANEL_DB` | `<data-dir>/ask-panel.db` | SQLite database path |
+| `ASK_PANEL_UPLOAD_DIR` | `<data-dir>/uploads` | Persistent upload directory |
+| `ASK_PANEL_FORM_TIMEOUT` | `1800` | Seconds before a pending form expires |
+| `ASK_PANEL_WAIT_TIMEOUT` | `25` | Maximum duration of one long-poll request |
+| `ASK_PANEL_EXPIRY_SCAN_INTERVAL` | `30` | Form expiry scan interval in seconds |
+| `ASK_PANEL_MAX_UPLOAD_BYTES` | `104857600` | Maximum bytes per uploaded file |
+| `ASK_PANEL_SERVICE_TOKEN` | empty | Bearer token for plugin-facing service APIs |
+
+All numeric settings must be positive. Leaving `ASK_PANEL_SERVICE_TOKEN` empty disables service
+API authentication and emits a startup warning.
+
+## Runtime behavior
+
+- Supported fields: `text`, `textarea`, `select`, `multiselect`, `number`, `date`, and `file`.
+- A form moves once from `pending` to `answered`, `cancelled`, or `expired`.
+- Multiple browser tabs may subscribe to one chat; events are never broadcast to another chat.
+- Browser bootstrap restores pending forms after reconnect or daemon restart.
+- Queue consumption is isolated by chat and atomic; each item is returned at most once.
+- WebSocket is only a notification channel. SQLite remains the source of truth.
+- Uploaded files stay on the daemon filesystem; Tool results contain metadata and `diskPath`.
+
+## Security boundary
+
+`chatId` is a routing key, not proof of user identity. A client that knows a chat ID can request
+that chat's browser-visible pending forms. Browser answer, cancel, queue, and WebSocket operations
+enforce same-origin checks when an `Origin` header is present, while plugin-facing operations use
+the configured Bearer token.
+
+Keep a local-only deployment on loopback. For shared or remote deployment, put the entire panel
+behind authenticated TLS ingress and restrict direct access to the daemon port. Do not expose this
+service directly to the public internet based only on `chatId` or the built-in same-origin check.
+
+## Documentation
+
+- [Architecture and state model](docs/ARCHITECTURE.md)
+- [REST API](docs/API.md)
+- [WebSocket protocol](docs/WS-PROTOCOL.md)
+- [Deployment and Nginx](docs/DEPLOY.md)
+- [Testing](docs/TEST.md)
+
+## Development
+
+```bash
+npm test
+npm audit --omit=dev
+npm pack --dry-run
+```
 
 ## License
 
-MIT. See LICENSE.
+MIT. See [LICENSE](LICENSE).

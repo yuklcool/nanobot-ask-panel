@@ -1,6 +1,7 @@
 node_modules/
 temp-uploads/
 notes.jsonl
+data/
 *.log
 .DS_Store
 .env

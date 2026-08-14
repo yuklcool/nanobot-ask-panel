@@ -1,4 +1,5 @@
 const statusEl = document.getElementById('status');
+const chatIdEl = document.getElementById('chat-id');
 const questionsArea = document.getElementById('questions-area');
 const notesEl = document.getElementById('notes');
 const attachmentsEl = document.getElementById('attachments');
@@ -6,14 +7,53 @@ const sendBtn = document.getElementById('send-btn');
 const attachBtn = document.getElementById('attach-btn');
 const filePicker = document.getElementById('file-picker');
 const dropOverlay = document.getElementById('drop-overlay');
+const toastEl = document.getElementById('toast');
 
 const seenQuestionIds = new Set();
+const renderedForms = new Map();
+const chatId = new URLSearchParams(location.search).get('chatId')?.trim();
 let pendingFiles = [];
+let reconnectTimer;
+let toastTimer;
 
-function setStatus(connected) {
-  statusEl.textContent = connected ? 'connected' : 'disconnected';
+function endpoint(relativePath) {
+  return new URL(relativePath, location.href);
+}
+
+function websocketEndpoint() {
+  const url = endpoint('ws');
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.search = '';
+  return url;
+}
+
+function setStatus(connected, label = connected ? 'connected' : 'disconnected') {
+  statusEl.textContent = label;
   statusEl.classList.toggle('status--connected', connected);
   statusEl.classList.toggle('status--disconnected', !connected);
+}
+
+function showToast(message, isError = false) {
+  clearTimeout(toastTimer);
+  toastEl.textContent = message;
+  toastEl.classList.toggle('error', isError);
+  toastEl.classList.remove('hidden');
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 4000);
+}
+
+async function request(relativePath, options) {
+  const response = await fetch(endpoint(relativePath), options);
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      message = body.error?.message || message;
+    } catch {
+      // Keep the status-based message when the response is not JSON.
+    }
+    throw new Error(message);
+  }
+  return response;
 }
 
 function clearPristinePlaceholder() {
@@ -23,7 +63,10 @@ function clearPristinePlaceholder() {
   }
 }
 
-function renderQuestionSet({ id, questions, title }) {
+function renderQuestionSet(data) {
+  const { id, title } = data;
+  const questions = data.fields || data.questions || [];
+  if (data.status && data.status !== 'pending') return;
   if (seenQuestionIds.has(id)) return;
   seenQuestionIds.add(id);
   clearPristinePlaceholder();
@@ -113,11 +156,47 @@ function renderQuestionSet({ id, questions, title }) {
     form.appendChild(field);
   }
 
+  const message = document.createElement('p');
+  message.className = 'form-message';
+  message.setAttribute('aria-live', 'polite');
+  form.appendChild(message);
+
+  const actions = document.createElement('div');
+  actions.className = 'form-actions';
+
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'secondary';
+  cancel.textContent = 'Cancel';
+  actions.appendChild(cancel);
+
   const submit = document.createElement('button');
   submit.type = 'submit';
   submit.className = 'primary';
   submit.textContent = 'Submit answers';
-  form.appendChild(submit);
+  actions.appendChild(submit);
+  form.appendChild(actions);
+  renderedForms.set(id, { form, message });
+
+  cancel.addEventListener('click', async () => {
+    cancel.disabled = true;
+    submit.disabled = true;
+    message.classList.remove('error');
+    message.textContent = 'Cancelling…';
+    try {
+      await request(`api/forms/${encodeURIComponent(id)}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'user_cancelled' }),
+      });
+      markFormFinished(id, 'cancelled');
+    } catch (err) {
+      cancel.disabled = false;
+      submit.disabled = false;
+      message.classList.add('error');
+      message.textContent = err.message;
+    }
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -136,45 +215,85 @@ function renderQuestionSet({ id, questions, title }) {
         answers[q.id] = inp ? inp.value : null;
       }
     }
+    cancel.disabled = true;
     submit.disabled = true;
-    submit.textContent = 'Submitting…';
+    message.classList.remove('error');
+    message.textContent = 'Submitting…';
     try {
       const fd = new FormData();
-      fd.append('id', id);
       fd.append('answers', JSON.stringify(answers));
       for (const { fieldname, file } of files) fd.append(fieldname, file);
-      const r = await fetch('/answers', { method: 'POST', body: fd });
-      if (!r.ok) throw new Error('server rejected answers');
-      submit.textContent = 'Sent ✓';
-      form.classList.add('submitted');
+      await request(`api/forms/${encodeURIComponent(id)}/answer`, { method: 'POST', body: fd });
+      markFormFinished(id, 'answered');
     } catch (err) {
+      cancel.disabled = false;
       submit.disabled = false;
-      submit.textContent = 'Retry submit';
+      message.classList.add('error');
+      message.textContent = err.message;
     }
   });
 
   questionsArea.appendChild(form);
 }
 
-// ---- SSE ----
-function connectSSE() {
-  const es = new EventSource('/events');
-  es.addEventListener('open', () => setStatus(true));
-  es.addEventListener('error', () => setStatus(false));
-  es.addEventListener('questions', (e) => {
+function markFormFinished(id, status) {
+  const rendered = renderedForms.get(id);
+  if (!rendered) return;
+
+  rendered.form.classList.add(status);
+  for (const control of rendered.form.elements) control.disabled = true;
+  rendered.message.classList.remove('error');
+  rendered.message.textContent = {
+    answered: 'Answers submitted.',
+    cancelled: 'Form cancelled.',
+    expired: 'Form expired.',
+  }[status] || status;
+}
+
+// ---- WebSocket ----
+function connectWebSocket() {
+  clearTimeout(reconnectTimer);
+  setStatus(false, 'connecting');
+  const socket = new WebSocket(websocketEndpoint());
+
+  socket.addEventListener('open', () => {
+    socket.send(JSON.stringify({ type: 'subscribe', chatId }));
+  });
+  socket.addEventListener('close', () => {
+    setStatus(false);
+    reconnectTimer = setTimeout(connectWebSocket, 2000);
+  });
+  socket.addEventListener('error', () => setStatus(false));
+  socket.addEventListener('message', (event) => {
+    let message;
     try {
-      renderQuestionSet(JSON.parse(e.data));
-    } catch (err) { /* malformed event, ignore */ }
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+
+    if (message.event === 'subscribed') {
+      setStatus(true);
+      bootstrap().catch((err) => showToast(err.message, true));
+    } else if (message.event === 'form:created') {
+      renderQuestionSet(message.data);
+    } else if (message.event === 'form:answered') {
+      markFormFinished(message.data.id, 'answered');
+    } else if (message.event === 'form:cancelled') {
+      markFormFinished(message.data.id, 'cancelled');
+    } else if (message.event === 'form:expired') {
+      markFormFinished(message.data.id, 'expired');
+    } else if (message.event === 'error') {
+      showToast(message.data?.message || 'WebSocket error', true);
+    }
   });
 }
 
 // ---- Bootstrap (catch anything queued before this tab connected) ----
 async function bootstrap() {
-  try {
-    const r = await fetch('/bootstrap');
-    const j = await r.json();
-    for (const qs of (j.pending || [])) renderQuestionSet(qs);
-  } catch { /* first load; server may not be fully ready */ }
+  const response = await request(`api/bootstrap?chatId=${encodeURIComponent(chatId)}`);
+  const body = await response.json();
+  for (const questionSet of body.pending || []) renderQuestionSet(questionSet);
 }
 
 // ---- Attachments ----
@@ -270,6 +389,7 @@ sendBtn.addEventListener('click', async () => {
   const note = notesEl.value.trim();
   if (!note && pendingFiles.length === 0) return;
   const fd = new FormData();
+  fd.append('chatId', chatId);
   if (note) fd.append('notes', note);
   pendingFiles.forEach((f) => fd.append('files', f));
 
@@ -277,19 +397,29 @@ sendBtn.addEventListener('click', async () => {
   const original = sendBtn.textContent;
   sendBtn.textContent = 'Sending…';
   try {
-    const r = await fetch('/send', { method: 'POST', body: fd });
-    if (!r.ok) throw new Error('send failed');
+    await request('api/queue', { method: 'POST', body: fd });
     notesEl.value = '';
     pendingFiles = [];
     renderAttachments();
     sendBtn.textContent = 'Sent ✓';
     setTimeout(() => { sendBtn.textContent = original; sendBtn.disabled = false; }, 1500);
   } catch (err) {
-    sendBtn.textContent = 'Error — retry';
+    sendBtn.textContent = 'Retry send';
     sendBtn.disabled = false;
+    showToast(err.message, true);
   }
 });
 
 // Go
-bootstrap();
-connectSSE();
+if (!chatId) {
+  setStatus(false, 'chatId required');
+  chatIdEl.textContent = 'Missing ?chatId=…';
+  questionsArea.innerHTML = '<h2>chatId is required</h2><p class="muted">Open this panel from a nanobot chat session.</p>';
+  for (const control of document.querySelectorAll('button, textarea, input')) {
+    control.disabled = true;
+  }
+} else {
+  chatIdEl.textContent = chatId;
+  chatIdEl.title = chatId;
+  connectWebSocket();
+}

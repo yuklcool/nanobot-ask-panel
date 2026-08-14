@@ -35,7 +35,19 @@ header h1 {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
+}
+
+.chat-id {
+  display: block;
+  max-width: min(65vw, 520px);
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status {
@@ -93,6 +105,9 @@ main {
 }
 
 .field input[type="text"],
+.field input[type="number"],
+.field input[type="date"],
+.field input[type="file"],
 .field textarea,
 .field select,
 #notes {
@@ -113,6 +128,9 @@ main {
 }
 
 .field input[type="text"]:focus,
+.field input[type="number"]:focus,
+.field input[type="date"]:focus,
+.field input[type="file"]:focus,
 .field textarea:focus,
 .field select:focus,
 #notes:focus {
@@ -131,7 +149,7 @@ main {
   border-radius: 6px;
 }
 
-.check-row {
+.field .check-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -182,8 +200,34 @@ button.secondary {
 .question-set {
   padding: 4px 0 0 0;
 }
-.question-set.submitted {
-  opacity: 0.6;
+
+.question-set + .question-set {
+  border-top: 1px solid var(--border);
+  margin-top: 20px;
+  padding-top: 20px;
+}
+
+.question-set.answered,
+.question-set.cancelled,
+.question-set.expired {
+  opacity: 0.72;
+}
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.form-message {
+  min-height: 20px;
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.form-message.error {
+  color: var(--danger);
 }
 
 .send-row {
@@ -253,4 +297,48 @@ button.secondary {
 
 .drop-overlay.hidden {
   display: none;
+}
+
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  max-width: min(420px, calc(100vw - 40px));
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: 0 8px 30px rgba(26, 60, 110, 0.18);
+  color: var(--text);
+  font-size: 13px;
+  z-index: 1000;
+}
+
+.toast.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.toast.hidden {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  header {
+    padding: 12px 16px;
+  }
+
+  main {
+    margin-top: 16px;
+    padding-inline: 12px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .send-row,
+  .form-actions {
+    flex-wrap: wrap;
+  }
 }
