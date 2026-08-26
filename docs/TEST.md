@@ -14,8 +14,8 @@ The suite covers:
 - form persistence and one-time terminal transitions;
 - field, answer, number, date, and file validation;
 - optional empty answers and server-side file `accept` checks;
-- authenticated service endpoints and same-origin browser writes;
-- cross-origin WebSocket rejection;
+- authenticated service endpoints and cross-origin browser writes;
+- cross-origin WebSocket upgrades;
 - chat-scoped WebSocket delivery and bootstrap recovery;
 - race-safe long-poll completion;
 - atomic chat-isolated queue consumption;

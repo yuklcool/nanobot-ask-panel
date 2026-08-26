@@ -8,42 +8,13 @@ function send(socket, event, data = {}) {
   if (socket.readyState === 1) socket.send(JSON.stringify({ event, data }));
 }
 
-function firstHeaderValue(value) {
-  return typeof value === 'string' ? value.split(',', 1)[0].trim() : '';
-}
-
-function originAllowed(request) {
-  const origin = request.headers.origin;
-  if (!origin) return true;
-
-  const protocol = firstHeaderValue(request.headers['x-forwarded-proto'])
-    || (request.socket.encrypted ? 'https' : 'http');
-  const host = firstHeaderValue(request.headers['x-forwarded-host']) || request.headers.host;
-  try {
-    return new URL(origin).origin === `${protocol}://${host}`;
-  } catch {
-    return false;
-  }
-}
-
-function rejectUpgrade(socket) {
-  socket.write(
-    'HTTP/1.1 403 Forbidden\r\n'
-    + 'Connection: close\r\n'
-    + 'Content-Type: text/plain; charset=utf-8\r\n'
-    + 'Content-Length: 9\r\n\r\nForbidden',
-  );
-  socket.destroy();
-}
-
 export function attachWebSocketServer(server, connections, { logger = console } = {}) {
   const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
   server.on('upgrade', (request, socket, head) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
-    if (pathname !== '/ws' || !originAllowed(request)) {
-      if (pathname === '/ws') rejectUpgrade(socket);
-      else socket.destroy();
+    if (pathname !== '/ws') {
+      socket.destroy();
       return;
     }
     if (!request.headers.host) {

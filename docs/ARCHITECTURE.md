@@ -70,11 +70,11 @@ events. See [WS-PROTOCOL.md](WS-PROTOCOL.md).
 ## Trust boundaries
 
 Service endpoints used by the Tool Plugin are protected by an optional Bearer token. Browser
-writes and WebSocket upgrades reject a conflicting `Origin`, and all API responses disable
-caching. These controls do not authenticate an end user:
+writes and WebSocket upgrades do not validate `Origin`, cross-origin pages may frame the panel,
+and all API responses disable caching. These controls do not authenticate an end user:
 
 - `chatId` is only a partition/routing key.
-- direct non-browser HTTP clients may omit `Origin`;
+- browser operations may be initiated from another origin;
 - browser-readable pending form endpoints do not require the service token.
 
 Therefore remote deployments require authenticated ingress around the complete application, not

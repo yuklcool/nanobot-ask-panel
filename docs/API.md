@@ -18,11 +18,11 @@ All `/api` responses include `Cache-Control: no-store`.
 | Class | Enforcement |
 | --- | --- |
 | Service | `Authorization: Bearer <ASK_PANEL_SERVICE_TOKEN>` when a token is configured |
-| Browser write | Rejects a supplied `Origin` unless it matches the effective host and protocol |
+| Browser write | No route-level authentication or `Origin` validation |
 | Browser read | No route-level authentication; protect with trusted-network or ingress policy |
 
-The same-origin check is CSRF-style browser protection, not user authentication. It permits
-clients without an `Origin` header. `chatId` is not an authentication credential.
+Browser requests may come from another origin, and the panel may be embedded by cross-origin
+pages. `chatId` is not an authentication credential.
 
 ## Health
 

@@ -90,11 +90,11 @@ test('protects service endpoints with the configured bearer token', async () => 
   assert.equal((await json(response)).error.code, 'unauthorized');
 });
 
-test('sets no-store security headers and rejects cross-origin browser writes', async () => {
+test('sets no-store security headers and allows cross-origin browser writes', async () => {
   const health = await fetch(`${baseUrl}/api/health`);
   assert.equal(health.headers.get('cache-control'), 'no-store');
   assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
-  assert.match(health.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+  assert.doesNotMatch(health.headers.get('content-security-policy'), /frame-ancestors/);
 
   const created = await json(await createForm('chat-a'));
   const response = await fetch(`${baseUrl}/api/forms/${created.id}/answer`, {
@@ -106,25 +106,19 @@ test('sets no-store security headers and rejects cross-origin browser writes', a
     body: JSON.stringify({ answers: { priority: 'high' } }),
   });
 
-  assert.equal(response.status, 403);
-  assert.equal((await json(response)).error.code, 'origin_not_allowed');
-  assert.equal(runtime.formService.get(created.id).status, 'pending');
+  assert.equal(response.status, 200);
+  assert.equal(runtime.formService.get(created.id).status, 'answered');
 });
 
-test('rejects cross-origin websocket upgrades', async () => {
-  const status = await new Promise((resolve, reject) => {
-    const socket = new WebSocket(baseUrl.replace('http:', 'ws:') + '/ws', {
-      headers: { Origin: 'https://attacker.example' },
-    });
-    socket.on('unexpected-response', (request, response) => {
-      response.resume();
-      resolve(response.statusCode);
-    });
-    socket.on('open', () => reject(new Error('cross-origin websocket unexpectedly opened')));
-    socket.on('error', () => {});
+test('allows cross-origin websocket upgrades', async () => {
+  const socket = new WebSocket(baseUrl.replace('http:', 'ws:') + '/ws', {
+    headers: { Origin: 'https://client.example' },
   });
-
-  assert.equal(status, 403);
+  await new Promise((resolve, reject) => {
+    socket.on('open', resolve);
+    socket.on('error', reject);
+  });
+  socket.close();
 });
 
 test('routes websocket events by chatId and restores pending forms via bootstrap', async () => {

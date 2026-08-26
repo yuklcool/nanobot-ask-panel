@@ -20,22 +20,6 @@ export function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 }
 
-function firstForwardedValue(value) {
-  return typeof value === 'string' ? value.split(',', 1)[0].trim() : '';
-}
-
 export function browserSameOrigin(req, res, next) {
-  const origin = req.get('origin');
-  if (!origin) return next();
-
-  const protocol = firstForwardedValue(req.get('x-forwarded-proto')) || req.protocol;
-  const host = firstForwardedValue(req.get('x-forwarded-host')) || req.get('host');
-  try {
-    if (new URL(origin).origin === `${protocol}://${host}`) return next();
-  } catch {
-    // Invalid Origin values are rejected below.
-  }
-  return res.status(403).json({
-    error: { code: 'origin_not_allowed', message: 'cross-origin browser request rejected' },
-  });
+  next();
 }

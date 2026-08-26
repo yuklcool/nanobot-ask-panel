@@ -22,7 +22,7 @@ auto-open flow with:
 - short long-poll requests for Tool completion;
 - WebSocket notifications scoped by nanobot `chatId`;
 - configurable Bearer authentication for service-to-service APIs;
-- same-origin checks and security headers for the browser surface.
+- security headers for the browser surface without cross-origin or framing restrictions.
 
 The original MIT license is retained in [LICENSE](LICENSE).
 
@@ -103,12 +103,12 @@ API authentication and emits a startup warning.
 
 `chatId` is a routing key, not proof of user identity. A client that knows a chat ID can request
 that chat's browser-visible pending forms. Browser answer, cancel, queue, and WebSocket operations
-enforce same-origin checks when an `Origin` header is present, while plugin-facing operations use
-the configured Bearer token.
+do not validate the `Origin` header, and the panel may be embedded by cross-origin pages. Plugin-facing
+operations continue to use the configured Bearer token.
 
 Keep a local-only deployment on loopback. For shared or remote deployment, put the entire panel
 behind authenticated TLS ingress and restrict direct access to the daemon port. Do not expose this
-service directly to the public internet based only on `chatId` or the built-in same-origin check.
+service directly to the public internet based only on `chatId`.
 
 ## Documentation
 
