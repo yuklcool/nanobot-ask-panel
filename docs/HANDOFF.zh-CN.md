@@ -40,6 +40,9 @@ http://10.10.50.129:13391/?chatId=<真实-chat-id>
    嵌入面板。其余 CSP 和安全响应头仍保留。
 4. `test/http-websocket.test.js` 已改为验证跨源写请求和跨源 WebSocket 可以成功，且
    CSP 不包含 `frame-ancestors`。
+5. `public/index.html` 已移除可见页头，不再重复显示 `nanobot ask panel`、`chatId` 和连接
+   状态；`public/app.js` 仍在后台建立和重连 WebSocket。缺少 `chatId` 时，错误信息继续在
+   正文问题区显示并禁用交互控件。
 
 服务端 Bearer Token 验证未删除。Nanobot 插件调用的服务接口仍由
 `ASK_PANEL_SERVICE_TOKEN` 保护，对应自动化测试仍然保留。

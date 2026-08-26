@@ -1,5 +1,3 @@
-const statusEl = document.getElementById('status');
-const chatIdEl = document.getElementById('chat-id');
 const questionsArea = document.getElementById('questions-area');
 const notesEl = document.getElementById('notes');
 const attachmentsEl = document.getElementById('attachments');
@@ -25,12 +23,6 @@ function websocketEndpoint() {
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   url.search = '';
   return url;
-}
-
-function setStatus(connected, label = connected ? 'connected' : 'disconnected') {
-  statusEl.textContent = label;
-  statusEl.classList.toggle('status--connected', connected);
-  statusEl.classList.toggle('status--disconnected', !connected);
 }
 
 function showToast(message, isError = false) {
@@ -253,17 +245,15 @@ function markFormFinished(id, status) {
 // ---- WebSocket ----
 function connectWebSocket() {
   clearTimeout(reconnectTimer);
-  setStatus(false, 'connecting');
   const socket = new WebSocket(websocketEndpoint());
 
   socket.addEventListener('open', () => {
     socket.send(JSON.stringify({ type: 'subscribe', chatId }));
   });
   socket.addEventListener('close', () => {
-    setStatus(false);
     reconnectTimer = setTimeout(connectWebSocket, 2000);
   });
-  socket.addEventListener('error', () => setStatus(false));
+  socket.addEventListener('error', () => {});
   socket.addEventListener('message', (event) => {
     let message;
     try {
@@ -273,7 +263,6 @@ function connectWebSocket() {
     }
 
     if (message.event === 'subscribed') {
-      setStatus(true);
       bootstrap().catch((err) => showToast(err.message, true));
     } else if (message.event === 'form:created') {
       renderQuestionSet(message.data);
@@ -412,14 +401,10 @@ sendBtn.addEventListener('click', async () => {
 
 // Go
 if (!chatId) {
-  setStatus(false, 'chatId required');
-  chatIdEl.textContent = 'Missing ?chatId=…';
   questionsArea.innerHTML = '<h2>chatId is required</h2><p class="muted">Open this panel from a nanobot chat session.</p>';
   for (const control of document.querySelectorAll('button, textarea, input')) {
     control.disabled = true;
   }
 } else {
-  chatIdEl.textContent = chatId;
-  chatIdEl.title = chatId;
   connectWebSocket();
 }
