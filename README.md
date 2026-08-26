@@ -117,6 +117,7 @@ service directly to the public internet based only on `chatId`.
 - [WebSocket protocol](docs/WS-PROTOCOL.md)
 - [Deployment and Nginx](docs/DEPLOY.md)
 - [Testing](docs/TEST.md)
+- [修改与运维交接](docs/HANDOFF.zh-CN.md)
 
 ## Development
 
