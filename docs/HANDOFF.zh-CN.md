@@ -1,6 +1,6 @@
 # nanobot Ask Panel 修改与运维交接
 
-最后更新：2026-08-26
+最后更新：2026-08-27
 
 本文记录当前服务器上的部署状态、相对上游的源码修改和后续接手步骤。文档不包含
 `ASK_PANEL_SERVICE_TOKEN` 的实际值；请勿将 `/etc/nanobot/ask-panel.env` 提交到 Git。
@@ -46,6 +46,24 @@ http://10.10.50.129:13391/?chatId=<真实-chat-id>
 
 服务端 Bearer Token 验证未删除。Nanobot 插件调用的服务接口仍由
 `ASK_PANEL_SERVICE_TOKEN` 保护，对应自动化测试仍然保留。
+
+## A2UI 功能分支
+
+`codex/a2ui-v0.9.1` 增加了尚未合入 `main` 的 A2UI 协调能力：
+
+- `a2ui_surfaces` SQLite 表持久化 v0.9/v0.9.1 完整消息流、Action 和状态；已有数据库在
+  服务启动时自动执行 `CREATE TABLE IF NOT EXISTS`，不需要单独迁移命令。
+- 服务端只允许官方 Basic Catalog 和白名单组件，不接受 raw HTML。
+- WebSocket `subscribed.data.surfaces` 用于断线恢复；后续通过 `a2ui:created/updated/actioned/
+  cancelled/deleted` 发送完整快照。
+- Vanna 可在已订阅的 WebSocket 上发送 `a2ui_action`，服务端校验该 Surface 属于当前
+  `chatId` 后执行一次性 `active -> actioned` 转换。
+- Nanobot 插件通过受 Bearer Token 保护的 HTTP 发布/等待/取消 Surface；浏览器不接触
+  `ASK_PANEL_SERVICE_TOKEN`。
+
+部署此分支时应同时升级 `nanobot-ask-panel-plugin` 的同名功能分支和 Vanna 的
+`codex/ask-panel-websocket-test` 分支，避免出现 Tool 已注册但页面无法渲染，或页面支持
+A2UI 但 daemon 不识别新 WebSocket 命令的版本错配。
 
 ## 当前未启用的能力
 
@@ -125,13 +143,15 @@ cd /opt/nanobot-ask-panel
 npm test
 ```
 
-当前基线为 22 项测试全部通过。还应手工确认：
+当前 A2UI 功能分支基线为 29 项测试全部通过。还应手工确认：
 
 1. 健康接口返回 HTTP 200。
 2. CSP 响应头中没有 `frame-ancestors`。
 3. 携带其他站点 `Origin` 的 WebSocket 能连接 `/ws`。
 4. 跨源 iframe 可以显示指定 `chatId` 的面板。
 5. Nanobot 插件使用正确 Bearer Token 时仍能创建表单，错误 Token 返回 401。
+6. `render_a2ui` 能显示 UI，刷新 Vanna 页面后 Surface 能恢复，点击按钮后 Tool 收到
+   标准 Action 和可选 DataModel。
 
 ## 恢复安全限制
 
