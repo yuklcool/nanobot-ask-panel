@@ -125,4 +125,3 @@ WebSocket events are transient. SQLite, not the socket, remains the source of tr
 
 The proxy must forward WebSocket upgrade headers plus the original host and protocol. For the
 supported `/ask-panel/` subpath example, see [DEPLOY.md](DEPLOY.md).
-

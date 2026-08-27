@@ -53,7 +53,7 @@ Creates a pending form. Example body:
   },
   "source": {
     "agent": "nanobot",
-    "tool": "ask_user_questions"
+    "tool": "legacy_form_client"
   },
   "title": "Release settings",
   "fields": [
@@ -208,7 +208,8 @@ Access: service. Returns the complete persisted record, including routing and so
 
 Access: service. Performs a short long poll. HTTP 204 means the surface is still active. HTTP 200
 returns `actioned`, `cancelled`, or `deleted`. An actioned result preserves the exact protocol
-message and optional client data model.
+message and optional client data model. This `timeout` controls only one HTTP wait window; it is
+not an overall user-action deadline. The Tool Plugin repeats short waits until its own deadline.
 
 ### `POST /api/a2ui/surfaces/:id/actions`
 
@@ -237,6 +238,8 @@ in [WS-PROTOCOL.md](WS-PROTOCOL.md), avoiding browser CORS dependencies.
 ### `POST /api/a2ui/surfaces/:id/cancel`
 
 Access: service. Performs a best-effort `active -> cancelled` transition and wakes a waiting Tool.
+The Tool Plugin calls this endpoint when the Nanobot turn is cancelled, waiting fails permanently,
+or the configured overall user-action deadline is reached.
 
 ## Panel queue
 

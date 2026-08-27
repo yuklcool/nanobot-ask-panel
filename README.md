@@ -8,7 +8,8 @@ and file metadata are stored in SQLite so a daemon restart does not lose an acti
 
 This is the daemon/UI half of a two-project integration. Install the separate
 [nanobot AskPanel Tool Plugin](https://github.com/yuklcool/nanobot-ask-panel-plugin) into
-nanobot to expose `ask_user_questions`, `get_panel_queue`, and `render_a2ui`.
+nanobot to expose `get_panel_queue` and `render_a2ui`. The daemon's older structured-form API is
+retained for compatibility, but plugin 0.2.0 no longer registers `ask_user_questions`.
 
 ## Upstream baseline
 
@@ -102,6 +103,8 @@ API authentication and emits a startup warning.
   never accepted.
 - An A2UI surface moves from `active` to `actioned`, `cancelled`, or `deleted`; an explicit append
   or replacement can activate it for another interaction.
+- A short HTTP wait timeout does not change Surface state. The Tool Plugin owns the overall user
+  deadline and calls the authenticated cancellation endpoint when the user does not click.
 - Queue consumption is isolated by chat and atomic; each item is returned at most once.
 - WebSocket carries notifications and structured A2UI Actions. SQLite remains the source of truth.
 - Uploaded files stay on the daemon filesystem; Tool results contain metadata and `diskPath`.

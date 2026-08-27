@@ -45,9 +45,11 @@ include runtime `data/`, uploads, logs, or `node_modules/`.
 1. Start this daemon with a non-empty service token.
 2. Install the Python Tool Plugin into the exact environment that runs nanobot.
 3. Give the plugin the daemon API URL and matching token.
-4. Enter two distinct nanobot `RequestContext` values and invoke `ask_user_questions` concurrently.
-5. Bootstrap each browser chat and answer in reverse order.
-6. Confirm each Tool receives only its own answer and persisted routing retains the correct turn ID.
+4. Enter two distinct nanobot `RequestContext` values and invoke `render_a2ui` concurrently.
+5. Subscribe each Vanna chat, click the A2UI buttons in reverse order, and leave a third Surface
+   untouched until its configured deadline.
+6. Confirm each Tool receives only its own Action, the untouched Tool receives `timed_out`, and
+   persisted routing retains the correct turn ID.
 7. Enqueue one note in each panel and invoke `get_panel_queue` in each context.
 8. Confirm each context consumes only its own note and a second call reports an empty queue.
 

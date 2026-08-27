@@ -16,9 +16,12 @@ flowchart LR
 The Python plugin and Node.js daemon are separate processes. They do not share promises, memory,
 or lifecycle. HTTP and SQLite form the recovery boundary between them.
 
-## Form workflow
+## Legacy form workflow
 
-1. nanobot invokes `ask_user_questions` inside an active `RequestContext`.
+The daemon retains this API for compatibility, but plugin 0.2.0 no longer registers the
+`ask_user_questions` Nanobot Tool.
+
+1. A compatible service client creates a form with chat-scoped routing metadata.
 2. The plugin copies `channel`, `chat_id`, `sender_id`, `session_key`, and `turn_id` into server-side
    routing metadata. `chatId` is intentionally absent from the LLM-visible Tool schema.
 3. The daemon validates and inserts a `pending` form into SQLite.
@@ -76,6 +79,9 @@ consumers cannot receive the same row.
    sends that envelope on its already subscribed WebSocket.
 6. The daemon atomically records the first Action, wakes the authenticated Tool long poll, and
    broadcasts `a2ui:actioned`. The plugin returns structured JSON to the waiting nanobot turn.
+7. If the overall user deadline is reached first, the plugin calls the authenticated cancellation
+   endpoint. The daemon persists `active -> cancelled`, wakes waiters, and broadcasts
+   `a2ui:cancelled`; short 204 long-poll windows alone never cancel a Surface.
 
 ```mermaid
 stateDiagram-v2

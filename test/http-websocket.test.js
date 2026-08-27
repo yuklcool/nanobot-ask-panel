@@ -235,6 +235,33 @@ test('routes durable A2UI streams and returns a structured action to the service
   restoredClient.socket.close();
 });
 
+test('a no-click wait stays active until the plugin cancels the surface', async () => {
+  const client = await openSocket('chat-timeout');
+  const created = await json(await createA2ui('chat-timeout'));
+
+  const shortWait = await fetch(
+    `${baseUrl}/api/a2ui/surfaces/${created.id}/wait?timeout=0.01`,
+    { headers: { authorization: 'Bearer test-token' } },
+  );
+  assert.equal(shortWait.status, 204);
+  assert.equal(runtime.a2uiService.get(created.id).status, 'active');
+
+  const cancelledEvent = nextEvent(client.socket, 'a2ui:cancelled');
+  const terminalWait = fetch(`${baseUrl}/api/a2ui/surfaces/${created.id}/wait?timeout=1`, {
+    headers: { authorization: 'Bearer test-token' },
+  });
+  const cancelResponse = await fetch(`${baseUrl}/api/a2ui/surfaces/${created.id}/cancel`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer test-token' },
+  });
+
+  assert.equal(cancelResponse.status, 200);
+  assert.equal((await json(cancelResponse)).status, 'cancelled');
+  assert.equal((await cancelledEvent).data.status, 'cancelled');
+  assert.equal((await json(await terminalWait)).status, 'cancelled');
+  client.socket.close();
+});
+
 test('answers a form and resumes an authenticated long poll', async () => {
   const created = await json(await createForm('chat-a'));
   const wait = fetch(`${baseUrl}/api/forms/${created.id}/wait?timeout=1`, {
