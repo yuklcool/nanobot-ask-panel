@@ -93,8 +93,9 @@ Access: browser read. Returns pending browser-safe forms as `{"forms": [...]}`.
 
 ### `GET /api/bootstrap?chatId=<chat-id>`
 
-Access: browser read. Returns pending browser-safe forms as `{"pending": [...]}`. The browser
-uses this after page load and reconnect so WebSocket delivery is not required for recovery.
+Access: browser read. Returns pending browser-safe forms and durable A2UI snapshots as
+`{"pending": [...], "surfaces": [...]}`. The browser uses this after page load and reconnect so
+WebSocket delivery is not required for recovery.
 
 ### `GET /api/forms/:id`
 
@@ -151,6 +152,91 @@ The answer for a file is metadata, not inline content:
 
 Access: browser write. Optional JSON body: `{"reason": "user_cancelled"}`. Performs a one-time
 `pending -> cancelled` transition.
+
+## A2UI surfaces
+
+The daemon accepts A2UI `v0.9.1` (preferred) and `v0.9` messages using only the official Basic
+Catalog ID `https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json`. It rejects unknown
+components, raw HTML, mixed versions, mixed surface IDs, oversized streams, and malformed
+messages before persistence.
+
+### `POST /api/a2ui/surfaces`
+
+Access: service. Creates, appends to, replaces, or deletes one durable surface stream. A new or
+replaced stream must begin with `createSurface`. An append must omit `createSurface`.
+
+```json
+{
+  "routing": {"chatId": "chat-123", "turnId": "turn-123", "channel": "websocket"},
+  "source": {"agent": "nanobot", "tool": "render_a2ui"},
+  "replace": false,
+  "messages": [
+    {
+      "version": "v0.9.1",
+      "createSurface": {
+        "surfaceId": "offline-devices",
+        "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json",
+        "sendDataModel": true
+      }
+    },
+    {
+      "version": "v0.9.1",
+      "updateComponents": {
+        "surfaceId": "offline-devices",
+        "components": [
+          {"id": "root", "component": "Column", "children": ["title"]},
+          {"id": "title", "component": "Text", "text": "发现 12 个离线设备"}
+        ]
+      }
+    }
+  ]
+}
+```
+
+Returns HTTP 201 with `id`, `surfaceId`, `protocolVersion`, `status`, `createdAt`, and `updatedAt`.
+
+### `GET /api/a2ui/surfaces?chatId=<chat-id>`
+
+Access: browser read. Returns active and terminal browser-visible surface snapshots as
+`{"surfaces": [...]}`. Deleted surfaces are omitted. Private routing fields are never returned.
+
+### `GET /api/a2ui/surfaces/:id`
+
+Access: service. Returns the complete persisted record, including routing and source metadata.
+
+### `GET /api/a2ui/surfaces/:id/wait?timeout=<seconds>`
+
+Access: service. Performs a short long poll. HTTP 204 means the surface is still active. HTTP 200
+returns `actioned`, `cancelled`, or `deleted`. An actioned result preserves the exact protocol
+message and optional client data model.
+
+### `POST /api/a2ui/surfaces/:id/actions`
+
+Access: browser write. Performs one `active -> actioned` transition. Send the A2UI client message
+and optional data model without flattening them:
+
+```json
+{
+  "message": {
+    "version": "v0.9.1",
+    "action": {
+      "name": "inspect_devices",
+      "surfaceId": "offline-devices",
+      "sourceComponentId": "inspect",
+      "timestamp": "2026-08-27T01:01:00.000Z",
+      "context": {"road": "海八路"}
+    }
+  },
+  "dataModel": {"version": "v0.9.1", "surfaces": {}}
+}
+```
+
+Cross-origin Vanna clients normally send the equivalent `a2ui_action` WebSocket command described
+in [WS-PROTOCOL.md](WS-PROTOCOL.md), avoiding browser CORS dependencies.
+
+### `POST /api/a2ui/surfaces/:id/cancel`
+
+Access: service. Performs a best-effort `active -> cancelled` transition and wakes a waiting Tool.
 
 ## Panel queue
 

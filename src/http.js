@@ -1,7 +1,14 @@
 import express from 'express';
 import { ServiceError } from './services/service-error.js';
 
-export function createApp({ formsRouter, bootstrapRouter, queueRouter, publicDir, logger = console }) {
+export function createApp({
+  formsRouter,
+  a2uiRouter,
+  bootstrapRouter,
+  queueRouter,
+  publicDir,
+  logger = console,
+}) {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -23,6 +30,7 @@ export function createApp({ formsRouter, bootstrapRouter, queueRouter, publicDir
     res.json({ ok: true });
   });
   app.use('/api/forms', formsRouter);
+  app.use('/api/a2ui', a2uiRouter);
   app.use('/api/bootstrap', bootstrapRouter);
   app.use('/api/queue', queueRouter);
   app.use(express.static(publicDir, { index: 'index.html' }));

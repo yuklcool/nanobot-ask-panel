@@ -32,6 +32,47 @@ async function createForm(chatId, token = 'test-token') {
   });
 }
 
+async function createA2ui(chatId, token = 'test-token') {
+  return fetch(`${baseUrl}/api/a2ui/surfaces`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      routing: { chatId, channel: 'websocket', turnId: 'turn-a2ui' },
+      source: { agent: 'nanobot', tool: 'render_a2ui' },
+      messages: [
+        {
+          version: 'v0.9.1',
+          createSurface: {
+            surfaceId: 'offline-devices',
+            catalogId: 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json',
+            sendDataModel: true,
+          },
+        },
+        {
+          version: 'v0.9.1',
+          updateComponents: {
+            surfaceId: 'offline-devices',
+            components: [
+              { id: 'root', component: 'Column', children: ['title', 'inspect'] },
+              { id: 'title', component: 'Text', text: '12 devices offline' },
+              {
+                id: 'inspect',
+                component: 'Button',
+                child: 'inspect-label',
+                action: { event: { name: 'inspect_devices', context: { road: '海八路' } } },
+              },
+              { id: 'inspect-label', component: 'Text', text: 'Inspect' },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+}
+
 function openSocket(chatId) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(baseUrl.replace('http:', 'ws:') + '/ws');
@@ -142,6 +183,56 @@ test('routes websocket events by chatId and restores pending forms via bootstrap
   assert.deepEqual(bootstrapB.pending, []);
   clientA.socket.close();
   clientB.socket.close();
+});
+
+test('routes durable A2UI streams and returns a structured action to the service waiter', async () => {
+  const clientA = await openSocket('chat-a');
+  const clientB = await openSocket('chat-b');
+  const createdEvent = nextEvent(clientA.socket, 'a2ui:created');
+
+  const response = await createA2ui('chat-a');
+  assert.equal(response.status, 201);
+  const created = await json(response);
+  const websocketMessage = await createdEvent;
+  assert.equal(websocketMessage.data.id, created.id);
+  assert.equal(websocketMessage.data.turnId, 'turn-a2ui');
+  assert.equal(websocketMessage.data.protocolVersion, 'v0.9.1');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(clientB.messages.some(({ event }) => event.startsWith('a2ui:')), false);
+
+  const bootstrap = await json(await fetch(`${baseUrl}/api/bootstrap?chatId=chat-a`));
+  assert.deepEqual(bootstrap.surfaces.map(({ id }) => id), [created.id]);
+
+  const restoredClient = await openSocket('chat-a');
+  const subscribed = restoredClient.messages.find(({ event }) => event === 'subscribed');
+  assert.deepEqual(subscribed.data.surfaces.map(({ id }) => id), [created.id]);
+
+  const waiting = fetch(`${baseUrl}/api/a2ui/surfaces/${created.id}/wait?timeout=1`, {
+    headers: { authorization: 'Bearer test-token' },
+  });
+  const action = {
+    version: 'v0.9.1',
+    action: {
+      name: 'inspect_devices',
+      surfaceId: 'offline-devices',
+      sourceComponentId: 'inspect',
+      timestamp: '2026-08-27T01:01:00.000Z',
+      context: { road: '海八路' },
+    },
+  };
+  restoredClient.socket.send(JSON.stringify({
+    type: 'a2ui_action',
+    id: created.id,
+    envelope: { message: action, dataModel: { version: 'v0.9.1', surfaces: {} } },
+  }));
+
+  const result = await json(await waiting);
+  assert.equal(result.status, 'actioned');
+  assert.deepEqual(result.message, action);
+  assert.deepEqual(result.dataModel, { version: 'v0.9.1', surfaces: {} });
+  clientA.socket.close();
+  clientB.socket.close();
+  restoredClient.socket.close();
 });
 
 test('answers a form and resumes an authenticated long poll', async () => {

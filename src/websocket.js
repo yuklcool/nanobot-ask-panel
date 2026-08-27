@@ -1,4 +1,5 @@
 import { WebSocketServer } from 'ws';
+import { toClientA2uiSurface } from './services/a2ui-service.js';
 
 function validChatId(value) {
   return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 256;
@@ -8,8 +9,12 @@ function send(socket, event, data = {}) {
   if (socket.readyState === 1) socket.send(JSON.stringify({ event, data }));
 }
 
-export function attachWebSocketServer(server, connections, { logger = console } = {}) {
-  const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+export function attachWebSocketServer(
+  server,
+  connections,
+  { a2uiService, logger = console } = {},
+) {
+  const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (request, socket, head) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -28,6 +33,7 @@ export function attachWebSocketServer(server, connections, { logger = console } 
 
   webSocketServer.on('connection', (socket) => {
     socket.isAlive = true;
+    let subscribedChatId = '';
     send(socket, 'connected', { subscribed: false });
 
     const subscribeTimer = setTimeout(() => {
@@ -46,14 +52,43 @@ export function attachWebSocketServer(server, connections, { logger = console } 
         return;
       }
 
-      if (message?.type !== 'subscribe' || !validChatId(message.chatId)) {
-        send(socket, 'error', { code: 'invalid_subscription', message: 'valid chatId is required' });
+      if (message?.type === 'subscribe') {
+        if (!validChatId(message.chatId)) {
+          send(socket, 'error', { code: 'invalid_subscription', message: 'valid chatId is required' });
+          return;
+        }
+        clearTimeout(subscribeTimer);
+        subscribedChatId = message.chatId.trim();
+        connections.subscribe(subscribedChatId, socket);
+        const surfaces = a2uiService
+          ? a2uiService.listVisible(subscribedChatId).map(toClientA2uiSurface)
+          : [];
+        send(socket, 'subscribed', { chatId: subscribedChatId, surfaces });
         return;
       }
-      clearTimeout(subscribeTimer);
-      const chatId = message.chatId.trim();
-      connections.subscribe(chatId, socket);
-      send(socket, 'subscribed', { chatId });
+
+      if (message?.type === 'a2ui_action') {
+        if (!subscribedChatId || !a2uiService) {
+          send(socket, 'error', { code: 'subscription_required', message: 'subscribe before sending actions' });
+          return;
+        }
+        try {
+          const surface = a2uiService.get(message.id);
+          if (surface.routing.chatId !== subscribedChatId) {
+            send(socket, 'error', { code: 'a2ui_chat_mismatch', message: 'surface does not belong to this chat' });
+            return;
+          }
+          a2uiService.action(surface.id, message.envelope);
+        } catch (error) {
+          send(socket, 'error', {
+            code: error?.code || 'invalid_a2ui_action',
+            message: error?.message || 'A2UI action failed',
+          });
+        }
+        return;
+      }
+
+      send(socket, 'error', { code: 'unsupported_message', message: 'unsupported websocket message type' });
     });
     socket.on('close', () => {
       clearTimeout(subscribeTimer);

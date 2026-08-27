@@ -2,12 +2,13 @@
 
 A persistent Human-in-the-Loop interaction daemon and browser panel for nanobot 0.3.x.
 nanobot can create structured question forms, wait without losing state, and consume notes or
-attachments sent through the panel. Forms, terminal results, queue items, and file metadata are
-stored in SQLite so a daemon restart does not lose an active interaction.
+attachments sent through the panel. It can also publish durable A2UI v0.9.1 surfaces and receive
+standard Actions from an embedded renderer. Forms, A2UI streams, terminal results, queue items,
+and file metadata are stored in SQLite so a daemon restart does not lose an active interaction.
 
 This is the daemon/UI half of a two-project integration. Install the separate
 [nanobot AskPanel Tool Plugin](https://github.com/yuklcool/nanobot-ask-panel-plugin) into
-nanobot to expose `ask_user_questions` and `get_panel_queue`.
+nanobot to expose `ask_user_questions`, `get_panel_queue`, and `render_a2ui`.
 
 ## Upstream baseline
 
@@ -20,7 +21,7 @@ auto-open flow with:
 - a fixed HTTP daemon boundary for a native nanobot Tool Plugin;
 - SQLite/WAL persistence and atomic state transitions;
 - short long-poll requests for Tool completion;
-- WebSocket notifications scoped by nanobot `chatId`;
+- bidirectional WebSocket events and A2UI Actions scoped by nanobot `chatId`;
 - configurable Bearer authentication for service-to-service APIs;
 - security headers for the browser surface without cross-origin or framing restrictions.
 
@@ -95,8 +96,14 @@ API authentication and emits a startup warning.
 - A form moves once from `pending` to `answered`, `cancelled`, or `expired`.
 - Multiple browser tabs may subscribe to one chat; events are never broadcast to another chat.
 - Browser bootstrap restores pending forms after reconnect or daemon restart.
+- WebSocket subscription restores durable A2UI surfaces; HTTP bootstrap returns the same surface
+  snapshots for browser clients.
+- A2UI is restricted to protocol v0.9/v0.9.1 and the official trusted Basic Catalog; raw HTML is
+  never accepted.
+- An A2UI surface moves from `active` to `actioned`, `cancelled`, or `deleted`; an explicit append
+  or replacement can activate it for another interaction.
 - Queue consumption is isolated by chat and atomic; each item is returned at most once.
-- WebSocket is only a notification channel. SQLite remains the source of truth.
+- WebSocket carries notifications and structured A2UI Actions. SQLite remains the source of truth.
 - Uploaded files stay on the daemon filesystem; Tool results contain metadata and `diskPath`.
 
 ## Security boundary

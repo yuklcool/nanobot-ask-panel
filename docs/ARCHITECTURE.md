@@ -10,6 +10,7 @@ flowchart LR
     D --> U[Persistent uploads]
     B[Browser panel] -->|Bootstrap and writes| D
     D -->|chat-scoped WebSocket events| B
+    V[Vanna Vue + official A2UI Lit renderer] <-->|Surface events and Actions| D
 ```
 
 The Python plugin and Node.js daemon are separate processes. They do not share promises, memory,
@@ -61,11 +62,41 @@ each item to `panel_queue`. `get_panel_queue` consumes all unconsumed rows for t
 `RequestContext.chat_id` in one SQLite transaction. Conditional updates ensure concurrent
 consumers cannot receive the same row.
 
+## A2UI workflow
+
+1. nanobot invokes `render_a2ui`; the plugin injects the active RequestContext routing and sends
+   ordered v0.9.1 messages to the authenticated service endpoint.
+2. The daemon restricts messages to the official Basic Catalog, validates version/surface
+   consistency and size limits, then persists the complete stream in SQLite.
+3. A chat-scoped `a2ui:created` or `a2ui:updated` event carries the full browser-safe snapshot to
+   Vanna. Reconnection receives the same snapshots in the WebSocket subscription response.
+4. Vanna inserts the surface as its own timeline segment. `@a2ui/web_core/v0_9` owns protocol
+   processing and state; `@a2ui/lit/v0_9` renders the trusted component catalog inside Vue.
+5. A user interaction produces the standard A2UI client Action and optional data model. Vanna
+   sends that envelope on its already subscribed WebSocket.
+6. The daemon atomically records the first Action, wakes the authenticated Tool long poll, and
+   broadcasts `a2ui:actioned`. The plugin returns structured JSON to the waiting nanobot turn.
+
+```mermaid
+stateDiagram-v2
+    [*] --> active
+    active --> actioned
+    active --> cancelled
+    active --> deleted
+    actioned --> active: append or replace
+    cancelled --> active: append or replace
+    deleted --> active: explicit replace
+```
+
+Markdown and A2UI are independent channels. The agent can stream ordinary explanatory text before
+or after a surface; Vanna does not parse Markdown into UI.
+
 ## WebSocket role
 
-The connection registry is `Map<chatId, Set<WebSocket>>`. It accelerates UI updates but is never
-used as durable state. Reconnection always performs an HTTP bootstrap before relying on later
-events. See [WS-PROTOCOL.md](WS-PROTOCOL.md).
+The connection registry is `Map<chatId, Set<WebSocket>>`. It accelerates UI updates and carries
+validated A2UI Actions but is never used as durable state. Reconnection receives a durable A2UI
+snapshot with the subscription response; the browser panel can use HTTP bootstrap as well. See
+[WS-PROTOCOL.md](WS-PROTOCOL.md).
 
 ## Trust boundaries
 

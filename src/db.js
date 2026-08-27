@@ -56,6 +56,30 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_panel_queue_chat_pending
     ON panel_queue(chat_id, consumed_at, created_at);
+
+  CREATE TABLE IF NOT EXISTS a2ui_surfaces (
+    id TEXT PRIMARY KEY,
+    chat_id TEXT NOT NULL,
+    surface_id TEXT NOT NULL,
+    sender_id TEXT,
+    session_key TEXT,
+    turn_id TEXT,
+    channel TEXT,
+    source_agent TEXT NOT NULL DEFAULT 'nanobot',
+    source_tool TEXT NOT NULL DEFAULT 'render_a2ui',
+    protocol_version TEXT NOT NULL,
+    messages_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+      CHECK (status IN ('active', 'actioned', 'cancelled', 'deleted')),
+    action_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    action_at TEXT,
+    UNIQUE(chat_id, surface_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_a2ui_surfaces_chat_status
+    ON a2ui_surfaces(chat_id, status, created_at);
 `;
 
 export function createDatabase(databasePath) {
