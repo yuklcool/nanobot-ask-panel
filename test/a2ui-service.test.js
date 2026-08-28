@@ -143,3 +143,31 @@ test('waits for one protocol action and validates its surface binding', async ()
   actionEnvelope.message.action.surfaceId = 'other-surface';
   assert.throws(() => service.action(wrong.id, actionEnvelope), /does not match the record/);
 });
+
+test('publishes a replacement as a new interaction and retains the actioned history', () => {
+  const first = service.publish(payload());
+  service.action(first.id, {
+    message: {
+      version: 'v0.9.1',
+      action: {
+        name: 'inspect_devices',
+        surfaceId: 'alarm-card',
+        sourceComponentId: 'inspect',
+        timestamp: '2026-08-27T01:01:00.000Z',
+        context: { road: '海八路' },
+      },
+    },
+  });
+
+  const second = service.publish(payload({ replace: true }));
+  const visible = service.listVisible('chat-a');
+
+  assert.notEqual(second.id, first.id);
+  assert.equal(events.at(-1).event.event, 'a2ui:created');
+  assert.equal(events.at(-1).event.data.id, second.id);
+  assert.deepEqual(visible.map(({ id, status }) => ({ id, status })), [
+    { id: first.id, status: 'actioned' },
+    { id: second.id, status: 'active' },
+  ]);
+  assert.equal(service.get(first.id).action.message.action.name, 'inspect_devices');
+});

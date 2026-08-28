@@ -52,7 +52,8 @@ http://10.10.50.129:13391/?chatId=<真实-chat-id>
 以下 A2UI 协调能力已经合入并直接维护在 `main`：
 
 - `a2ui_surfaces` SQLite 表持久化 v0.9/v0.9.1 完整消息流、Action 和状态；已有数据库在
-  服务启动时自动执行 `CREATE TABLE IF NOT EXISTS`，不需要单独迁移命令。
+  服务启动时自动迁移，无需单独执行命令。同一聊天可保存多个复用 `surfaceId` 的交互
+  记录，`replace=true` 会创建新记录并保留旧交互终态。
 - 服务端只允许官方 Basic Catalog 和白名单组件，不接受 raw HTML。
 - WebSocket `subscribed.data.surfaces` 用于断线恢复；后续通过 `a2ui:created`、
   `a2ui:updated`、`a2ui:actioned`、`a2ui:cancelled`、`a2ui:deleted` 发送完整快照。

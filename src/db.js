@@ -74,13 +74,77 @@ const SCHEMA = `
     action_json TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    action_at TEXT,
-    UNIQUE(chat_id, surface_id)
+    action_at TEXT
   );
 
   CREATE INDEX IF NOT EXISTS idx_a2ui_surfaces_chat_status
     ON a2ui_surfaces(chat_id, status, created_at);
+
+  CREATE INDEX IF NOT EXISTS idx_a2ui_surfaces_chat_surface_created
+    ON a2ui_surfaces(chat_id, surface_id, created_at DESC);
 `;
+
+function hasLegacyA2uiSurfaceUniqueConstraint(database) {
+  return database.prepare("PRAGMA index_list('a2ui_surfaces')").all().some((index) => {
+    if (!index.unique) return false;
+    const columns = database
+      .prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno')
+      .all(index.name);
+    return columns.length === 2
+      && columns[0].name === 'chat_id'
+      && columns[1].name === 'surface_id';
+  });
+}
+
+function migrateA2uiSurfaceHistory(database) {
+  if (!hasLegacyA2uiSurfaceUniqueConstraint(database)) return;
+
+  database.transaction(() => {
+    database.exec(`
+      DROP INDEX IF EXISTS idx_a2ui_surfaces_chat_status;
+      DROP INDEX IF EXISTS idx_a2ui_surfaces_chat_surface_created;
+
+      CREATE TABLE a2ui_surfaces_migrating (
+        id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        surface_id TEXT NOT NULL,
+        sender_id TEXT,
+        session_key TEXT,
+        turn_id TEXT,
+        channel TEXT,
+        source_agent TEXT NOT NULL DEFAULT 'nanobot',
+        source_tool TEXT NOT NULL DEFAULT 'render_a2ui',
+        protocol_version TEXT NOT NULL,
+        messages_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active'
+          CHECK (status IN ('active', 'actioned', 'cancelled', 'deleted')),
+        action_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        action_at TEXT
+      );
+
+      INSERT INTO a2ui_surfaces_migrating (
+        id, chat_id, surface_id, sender_id, session_key, turn_id, channel,
+        source_agent, source_tool, protocol_version, messages_json, status,
+        action_json, created_at, updated_at, action_at
+      )
+      SELECT
+        id, chat_id, surface_id, sender_id, session_key, turn_id, channel,
+        source_agent, source_tool, protocol_version, messages_json, status,
+        action_json, created_at, updated_at, action_at
+      FROM a2ui_surfaces;
+
+      DROP TABLE a2ui_surfaces;
+      ALTER TABLE a2ui_surfaces_migrating RENAME TO a2ui_surfaces;
+
+      CREATE INDEX idx_a2ui_surfaces_chat_status
+        ON a2ui_surfaces(chat_id, status, created_at);
+      CREATE INDEX idx_a2ui_surfaces_chat_surface_created
+        ON a2ui_surfaces(chat_id, surface_id, created_at DESC);
+    `);
+  })();
+}
 
 export function createDatabase(databasePath) {
   if (databasePath !== ':memory:') {
@@ -92,5 +156,6 @@ export function createDatabase(databasePath) {
   database.pragma('foreign_keys = ON');
   database.pragma('busy_timeout = 5000');
   database.exec(SCHEMA);
+  migrateA2uiSurfaceHistory(database);
   return database;
 }

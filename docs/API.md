@@ -162,8 +162,10 @@ messages before persistence.
 
 ### `POST /api/a2ui/surfaces`
 
-Access: service. Creates, appends to, replaces, or deletes one durable surface stream. A new or
-replaced stream must begin with `createSurface`. An append must omit `createSurface`.
+Access: service. Creates, appends to, or deletes one durable interaction stream. With
+`replace=true`, reusing a `surfaceId` starts a new interaction record and preserves previous
+records in chat history. A new interaction must begin with `createSurface`; an append to the
+latest interaction must omit `createSurface`.
 
 ```json
 {
@@ -198,7 +200,9 @@ Returns HTTP 201 with `id`, `surfaceId`, `protocolVersion`, `status`, `createdAt
 ### `GET /api/a2ui/surfaces?chatId=<chat-id>`
 
 Access: browser read. Returns active and terminal browser-visible surface snapshots as
-`{"surfaces": [...]}`. Deleted surfaces are omitted. Private routing fields are never returned.
+`{"surfaces": [...]}`. Multiple interaction records may have the same `surfaceId`; their unique
+`id` values identify timeline nodes. Deleted surfaces are omitted. Private routing fields are
+never returned.
 
 ### `GET /api/a2ui/surfaces/:id`
 

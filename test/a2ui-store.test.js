@@ -71,9 +71,13 @@ test('records exactly one action until the surface is updated again', () => {
   assert.equal(reopened.action, null);
 });
 
-test('replaces a deleted stream only when explicitly requested by the service layer', () => {
-  store.upsert(surface({ status: 'deleted' }));
+test('starts a new interaction record on replace and preserves the previous terminal result', () => {
+  store.upsert(surface());
+  store.recordAction('a2ui-1', {
+    message: { version: 'v0.9.1', action: { name: 'inspect', context: { selected: true } } },
+  });
   const replaced = store.upsert(surface({
+    id: 'a2ui-2',
     messages: [{ version: 'v0.9.1', createSurface: {
       surfaceId: 'alarm-card',
       catalogId: 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json',
@@ -81,6 +85,13 @@ test('replaces a deleted stream only when explicitly requested by the service la
     createdAt: '2026-08-27T01:03:00.000Z',
   }), true).surface;
 
+  assert.equal(replaced.id, 'a2ui-2');
   assert.equal(replaced.status, 'active');
   assert.equal(replaced.messages.length, 1);
+  assert.equal(store.getBySurface('chat-a', 'alarm-card').id, 'a2ui-2');
+  assert.deepEqual(store.listVisibleByChat('chat-a').map(({ id, status }) => ({ id, status })), [
+    { id: 'a2ui-1', status: 'actioned' },
+    { id: 'a2ui-2', status: 'active' },
+  ]);
+  assert.equal(store.get('a2ui-1').action.message.action.context.selected, true);
 });

@@ -89,10 +89,13 @@ stateDiagram-v2
     active --> actioned
     active --> cancelled
     active --> deleted
-    actioned --> active: append or replace
-    cancelled --> active: append or replace
-    deleted --> active: explicit replace
+    actioned --> active: append latest instance
+    cancelled --> active: append latest instance
 ```
+
+`replace=true` starts a separate `active` interaction record, even when it reuses the same
+`surfaceId`. The old record and its terminal state remain available to chat history; append
+updates continue to target only the latest record.
 
 Markdown and A2UI are independent channels. The agent can stream ordinary explanatory text before
 or after a surface; Vanna does not parse Markdown into UI.

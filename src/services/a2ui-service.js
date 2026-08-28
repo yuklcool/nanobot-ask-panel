@@ -407,7 +407,7 @@ export class A2uiService {
 
     const createdAt = this.now().toISOString();
     const { surface, created } = this.store.upsert({
-      id: existing?.id || `a2ui_${randomUUID()}`,
+      id: !replace && existing ? existing.id : `a2ui_${randomUUID()}`,
       surfaceId: normalized.surfaceId,
       routing,
       source: {

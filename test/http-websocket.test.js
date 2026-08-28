@@ -32,7 +32,7 @@ async function createForm(chatId, token = 'test-token') {
   });
 }
 
-async function createA2ui(chatId, token = 'test-token') {
+async function createA2ui(chatId, token = 'test-token', replace = false) {
   return fetch(`${baseUrl}/api/a2ui/surfaces`, {
     method: 'POST',
     headers: {
@@ -42,6 +42,7 @@ async function createA2ui(chatId, token = 'test-token') {
     body: JSON.stringify({
       routing: { chatId, channel: 'websocket', turnId: 'turn-a2ui' },
       source: { agent: 'nanobot', tool: 'render_a2ui' },
+      replace,
       messages: [
         {
           version: 'v0.9.1',
@@ -230,6 +231,19 @@ test('routes durable A2UI streams and returns a structured action to the service
   assert.equal(result.status, 'actioned');
   assert.deepEqual(result.message, action);
   assert.deepEqual(result.dataModel, { version: 'v0.9.1', surfaces: {} });
+
+  const replacementEvent = nextEvent(restoredClient.socket, 'a2ui:created');
+  const replacementResponse = await createA2ui('chat-a', 'test-token', true);
+  assert.equal(replacementResponse.status, 201);
+  const replacement = await json(replacementResponse);
+  assert.notEqual(replacement.id, created.id);
+  assert.equal((await replacementEvent).data.id, replacement.id);
+
+  const history = await json(await fetch(`${baseUrl}/api/bootstrap?chatId=chat-a`));
+  assert.deepEqual(history.surfaces.map(({ id, status }) => ({ id, status })), [
+    { id: created.id, status: 'actioned' },
+    { id: replacement.id, status: 'active' },
+  ]);
   clientA.socket.close();
   clientB.socket.close();
   restoredClient.socket.close();

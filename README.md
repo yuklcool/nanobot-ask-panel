@@ -101,8 +101,8 @@ API authentication and emits a startup warning.
   snapshots for browser clients.
 - A2UI is restricted to protocol v0.9/v0.9.1 and the official trusted Basic Catalog; raw HTML is
   never accepted.
-- An A2UI surface moves from `active` to `actioned`, `cancelled`, or `deleted`; an explicit append
-  or replacement can activate it for another interaction.
+- An A2UI interaction moves from `active` to `actioned`, `cancelled`, or `deleted`. Append updates
+  target the latest record; `replace=true` starts a new record and preserves previous history.
 - A short HTTP wait timeout does not change Surface state. The Tool Plugin owns the overall user
   deadline and calls the authenticated cancellation endpoint when the user does not click.
 - Queue consumption is isolated by chat and atomic; each item is returned at most once.

@@ -48,11 +48,13 @@ export class A2uiStore {
     this.getStatement = database.prepare('SELECT * FROM a2ui_surfaces WHERE id = ?');
     this.getBySurfaceStatement = database.prepare(`
       SELECT * FROM a2ui_surfaces WHERE chat_id = ? AND surface_id = ?
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT 1
     `);
     this.listVisibleStatement = database.prepare(`
       SELECT * FROM a2ui_surfaces
       WHERE chat_id = @chatId AND status IN ('active', 'actioned', 'cancelled')
-      ORDER BY created_at ASC
+      ORDER BY created_at ASC, rowid ASC
     `);
     this.updateStatement = database.prepare(`
       UPDATE a2ui_surfaces
@@ -84,7 +86,7 @@ export class A2uiStore {
 
     this.upsertTransaction = database.transaction((surface, replace) => {
       const existing = this.getBySurface(surface.routing.chatId, surface.surfaceId);
-      if (!existing) {
+      if (!existing || replace) {
         this.insertStatement.run({
           id: surface.id,
           chatId: surface.routing.chatId,
@@ -103,7 +105,7 @@ export class A2uiStore {
         return { surface: this.get(surface.id), created: true };
       }
 
-      const messages = replace ? surface.messages : [...existing.messages, ...surface.messages];
+      const messages = [...existing.messages, ...surface.messages];
       this.updateStatement.run({
         id: existing.id,
         senderId: surface.routing.senderId ?? existing.routing.senderId ?? null,
