@@ -221,6 +221,7 @@ test('routes durable A2UI streams and returns a structured action to the service
       context: { road: '海八路' },
     },
   };
+  const actionedEvent = nextEvent(restoredClient.socket, 'a2ui:actioned');
   restoredClient.socket.send(JSON.stringify({
     type: 'a2ui_action',
     id: created.id,
@@ -231,6 +232,10 @@ test('routes durable A2UI streams and returns a structured action to the service
   assert.equal(result.status, 'actioned');
   assert.deepEqual(result.message, action);
   assert.deepEqual(result.dataModel, { version: 'v0.9.1', surfaces: {} });
+  assert.deepEqual((await actionedEvent).data.action, {
+    message: action,
+    dataModel: { version: 'v0.9.1', surfaces: {} },
+  });
 
   const replacementEvent = nextEvent(restoredClient.socket, 'a2ui:created');
   const replacementResponse = await createA2ui('chat-a', 'test-token', true);
@@ -244,6 +249,7 @@ test('routes durable A2UI streams and returns a structured action to the service
     { id: created.id, status: 'actioned' },
     { id: replacement.id, status: 'active' },
   ]);
+  assert.deepEqual(history.surfaces[0].action.message, action);
   clientA.socket.close();
   clientB.socket.close();
   restoredClient.socket.close();

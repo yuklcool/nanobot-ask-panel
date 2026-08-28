@@ -346,6 +346,7 @@ export function toClientA2uiSurface(surface) {
     protocolVersion: surface.protocolVersion,
     messages: surface.messages,
     status: surface.status,
+    action: surface.action,
     createdAt: surface.createdAt,
     updatedAt: surface.updatedAt,
   };

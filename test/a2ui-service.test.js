@@ -63,6 +63,7 @@ test('publishes a trusted A2UI v0.9.1 surface to only its routed chat', () => {
   assert.equal(events[0].chatId, 'chat-a');
   assert.equal(events[0].event.event, 'a2ui:created');
   assert.equal(events[0].event.data.messages.length, 2);
+  assert.equal(events[0].event.data.action, null);
   assert.equal('routing' in events[0].event.data, false);
 });
 
@@ -133,6 +134,7 @@ test('waits for one protocol action and validates its surface binding', async ()
   assert.equal(completed.status, 'actioned');
   assert.equal(completed.action.message.action.name, 'inspect_devices');
   assert.deepEqual(completed.action.dataModel.surfaces['alarm-card'], { selected: true });
+  assert.deepEqual(events.at(-1).event.data.action, actionEnvelope);
   assert.throws(() => service.action(surface.id, actionEnvelope), /already actioned/);
 
   const wrong = service.publish(payload({
