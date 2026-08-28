@@ -31,6 +31,15 @@ const BASIC_COMPONENTS = new Set([
   'Video',
 ]);
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9._:-]{0,127}$/;
+const FUNCTION_RETURN_TYPES = new Set([
+  'string',
+  'number',
+  'boolean',
+  'array',
+  'object',
+  'any',
+  'void',
+]);
 
 function requiredString(value, name, maximum = 256) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -74,6 +83,51 @@ function normalizedId(value, name) {
   return id;
 }
 
+function validateButton(component, componentIndex) {
+  const path = `components[${componentIndex}]`;
+  if (Object.hasOwn(component, 'text')) {
+    throw new ServiceError(
+      400,
+      'invalid_a2ui',
+      `${path}.text is not supported for Button; reference a separate Text child`,
+    );
+  }
+  normalizedId(component.child, `${path}.child`);
+  const action = plainObject(component.action, `${path}.action`);
+  const actionKeys = Object.keys(action);
+  if (
+    actionKeys.length !== 1
+    || !['event', 'functionCall'].includes(actionKeys[0])
+  ) {
+    throw new ServiceError(
+      400,
+      'invalid_a2ui',
+      `${path}.action must contain exactly one of event or functionCall`,
+    );
+  }
+  if (Object.hasOwn(action, 'event')) {
+    const event = plainObject(action.event, `${path}.action.event`);
+    exactKeys(event, ['name', 'context'], `${path}.action.event`);
+    requiredString(event.name, `${path}.action.event.name`, 128);
+    if (event.context != null) plainObject(event.context, `${path}.action.event.context`);
+    return;
+  }
+  const functionCall = plainObject(action.functionCall, `${path}.action.functionCall`);
+  exactKeys(functionCall, ['call', 'args', 'returnType'], `${path}.action.functionCall`);
+  requiredString(functionCall.call, `${path}.action.functionCall.call`, 128);
+  if (functionCall.args != null) plainObject(functionCall.args, `${path}.action.functionCall.args`);
+  if (
+    functionCall.returnType != null
+    && !FUNCTION_RETURN_TYPES.has(functionCall.returnType)
+  ) {
+    throw new ServiceError(
+      400,
+      'invalid_a2ui',
+      `${path}.action.functionCall.returnType is not supported`,
+    );
+  }
+}
+
 function validateComponents(components, messageIndex) {
   if (!Array.isArray(components) || components.length === 0 || components.length > 200) {
     throw new ServiceError(
@@ -97,6 +151,7 @@ function validateComponents(components, messageIndex) {
     if (!BASIC_COMPONENTS.has(type)) {
       throw new ServiceError(400, 'unsupported_a2ui_component', `unsupported basic component: ${type}`);
     }
+    if (type === 'Button') validateButton(component, componentIndex);
   }
 }
 

@@ -85,6 +85,32 @@ test('rejects mixed surface ids, unknown components, and duplicate create messag
   assert.throws(() => service.publish(payload()), /append updates cannot contain createSurface/);
 });
 
+test('rejects invalid Button shorthand before persistence or broadcast', () => {
+  const invalid = messages();
+  invalid[1].updateComponents.components[2] = {
+    id: 'inspect',
+    component: 'Button',
+    text: 'Inspect',
+    action: { name: 'inspect_devices' },
+  };
+
+  assert.throws(
+    () => service.publish(payload({ messages: invalid })),
+    /reference a separate Text child/,
+  );
+  assert.equal(store.getBySurface('chat-a', 'alarm-card'), null);
+  assert.deepEqual(events, []);
+
+  const flatAction = messages();
+  flatAction[1].updateComponents.components[2].action = { name: 'inspect_devices' };
+  assert.throws(
+    () => service.publish(payload({ messages: flatAction })),
+    /exactly one of event or functionCall/,
+  );
+  assert.equal(store.getBySurface('chat-a', 'alarm-card'), null);
+  assert.deepEqual(events, []);
+});
+
 test('waits for one protocol action and validates its surface binding', async () => {
   const surface = service.publish(payload());
   const waiting = waitService.waitForSurface(surface.id, 500);
