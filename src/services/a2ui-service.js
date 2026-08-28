@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import {
+  BASIC_COMPONENTS,
+  validateBasicComponent,
+} from './a2ui-component-validator.js';
 import { ServiceError } from './service-error.js';
 
 export const A2UI_BASIC_CATALOG_ID = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
@@ -10,26 +14,6 @@ const MESSAGE_OPERATIONS = [
   'updateDataModel',
   'deleteSurface',
 ];
-const BASIC_COMPONENTS = new Set([
-  'AudioPlayer',
-  'Button',
-  'Card',
-  'CheckBox',
-  'ChoicePicker',
-  'Column',
-  'DateTimeInput',
-  'Divider',
-  'Icon',
-  'Image',
-  'List',
-  'Modal',
-  'Row',
-  'Slider',
-  'Tabs',
-  'Text',
-  'TextField',
-  'Video',
-]);
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9._:-]{0,127}$/;
 const FUNCTION_RETURN_TYPES = new Set([
   'string',
@@ -152,6 +136,75 @@ function validateComponents(components, messageIndex) {
       throw new ServiceError(400, 'unsupported_a2ui_component', `unsupported basic component: ${type}`);
     }
     if (type === 'Button') validateButton(component, componentIndex);
+    validateBasicComponent(
+      component,
+      type,
+      `messages[${messageIndex}].updateComponents.components[${componentIndex}]`,
+    );
+  }
+}
+
+function validateComponentReferences(messages) {
+  const componentsById = new Map();
+  const references = [];
+  const addReference = (path, targetId, type, componentId) => {
+    references.push({ path, targetId, type, componentId });
+  };
+
+  for (const [messageIndex, message] of messages.entries()) {
+    const components = message.updateComponents?.components;
+    if (!components) continue;
+    for (const [componentIndex, component] of components.entries()) {
+      const path = `messages[${messageIndex}].updateComponents.components[${componentIndex}]`;
+      componentsById.set(component.id, { component, path });
+    }
+  }
+
+  const componentTypes = new Map(
+    [...componentsById].map(([id, definition]) => [id, definition.component.component]),
+  );
+  for (const { component, path } of componentsById.values()) {
+    const { id, component: type } = component;
+    if (type === 'Button' || type === 'Card') {
+      addReference(`${path}.child`, component.child, type, id);
+    } else if (type === 'Modal') {
+      addReference(`${path}.trigger`, component.trigger, type, id);
+      addReference(`${path}.content`, component.content, type, id);
+    } else if (type === 'Row' || type === 'Column' || type === 'List') {
+      if (Array.isArray(component.children)) {
+        component.children.forEach((child, childIndex) => {
+          addReference(`${path}.children[${childIndex}]`, child, type, id);
+        });
+      } else {
+        addReference(`${path}.children.componentId`, component.children.componentId, type, id);
+      }
+    } else if (type === 'Tabs') {
+      component.tabs.forEach((tab, tabIndex) => {
+        addReference(`${path}.tabs[${tabIndex}].child`, tab.child, type, id);
+      });
+    }
+  }
+
+  for (const reference of references) {
+    if (!componentTypes.has(reference.targetId)) {
+      throw new ServiceError(
+        400,
+        'invalid_a2ui',
+        `${reference.path} references missing component ${reference.targetId} `
+          + `for ${reference.type} ${reference.componentId}`,
+      );
+    }
+    if (
+      reference.type === 'Button'
+      && !['Text', 'Icon'].includes(componentTypes.get(reference.targetId))
+    ) {
+      throw new ServiceError(
+        400,
+        'invalid_a2ui',
+        `${reference.path} must reference a Text or Icon component; `
+          + `${reference.targetId} is ${componentTypes.get(reference.targetId)}`,
+      );
+    }
   }
 }
 
@@ -332,6 +385,7 @@ export class A2uiService {
           'new or replaced surfaces must start with createSurface',
         );
       }
+      validateComponentReferences(normalized.messages);
     } else {
       if (existing.status === 'deleted') {
         throw new ServiceError(409, 'a2ui_replace_required', 'deleted surfaces must be replaced');
@@ -345,6 +399,9 @@ export class A2uiService {
       }
       if (existing.protocolVersion !== normalized.protocolVersion) {
         throw new ServiceError(409, 'a2ui_version_mismatch', 'surface updates must keep one version');
+      }
+      if (!normalized.deleted) {
+        validateComponentReferences([...existing.messages, ...normalized.messages]);
       }
     }
 
